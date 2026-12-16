@@ -1,0 +1,167 @@
+@baseUrl = http://localhost:8080/api/v1
+
+# Basic = "Basic " + base64("email:senha"). NÃO é criptografia: qualquer um decodifica. Por isso só com HTTPS.
+# Gere o seu no terminal:  echo -n "ana@teste.com:senha12345" | base64
+@ana = Basic YW5hQHRlc3RlLmNvbTpzZW5oYTEyMzQ1
+@bruno = Basic YnJ1bm9AdGVzdGUuY29tOnNlbmhhMTIzNDU=
+
+################################################################################
+# Usuários
+
+### Cadastrar a Ana (público: não precisa de login)
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "name": "Ana",
+  "email": "ana@teste.com",
+  "password": "senha12345",
+  "role": "USER"
+}
+
+### Cadastrar o Bruno
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "name": "Bruno",
+  "email": "bruno@teste.com",
+  "password": "senha12345",
+  "role": "USER"
+}
+
+### Cadastrar de novo o mesmo e-mail: 409
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "name": "Ana de novo",
+  "email": "ANA@teste.com",
+  "password": "senha12345",
+  "role": "USER"
+}
+
+### Quem sou eu? (login da Ana)
+GET {{baseUrl}}/auth/me
+Authorization: {{ana}}
+
+################################################################################
+# Autenticação (quem é você?)
+
+### Sem login: 401
+GET {{baseUrl}}/tasks
+
+### Senha errada: 401
+GET {{baseUrl}}/tasks
+Authorization: Basic YW5hQHRlc3RlLmNvbTplcnJhZGE=
+
+################################################################################
+# Tarefas da Ana
+
+### Listar as tarefas da Ana
+GET {{baseUrl}}/tasks
+Authorization: {{ana}}
+
+### Criar tarefa (a Ana vira a dona; o corpo não tem, e não aceita, campo de dono)
+POST {{baseUrl}}/tasks
+Content-Type: application/json
+Authorization: {{ana}}
+
+{
+  "title": "Estudar Spring Security",
+  "description": "Basic, BCrypt e dono da tarefa",
+  "completed": false
+}
+
+### Ler uma tarefa pelo id
+GET {{baseUrl}}/tasks/1
+Authorization: {{ana}}
+
+### Alterar uma tarefa
+PUT {{baseUrl}}/tasks/1
+Content-Type: application/json
+Authorization: {{ana}}
+
+{
+  "title": "Estudar Spring Security 2",
+  "description": "Basic, BCrypt e dono da tarefa",
+  "completed": true
+}
+
+### Excluir uma tarefa
+DELETE {{baseUrl}}/tasks/1
+Authorization: {{ana}}
+
+### Lista paginada (size no máximo app.max-tasks-per-page; sortBy: id, title, description, completed ou createdAt)
+GET {{baseUrl}}/tasks?page=0&size=5&sortBy=title&sortDir=ASC
+Authorization: {{ana}}
+
+### Pesquisar por título e situação (paginada)
+GET {{baseUrl}}/tasks/search?title=spring&completed=false
+Authorization: {{ana}}
+
+################################################################################
+# O dono: o Bruno não enxerga a tarefa 1 da Ana
+
+### Bruno lê a tarefa 1 da Ana: 404
+GET {{baseUrl}}/tasks/1
+Authorization: {{bruno}}
+
+### Bruno altera a tarefa 1 da Ana: 404
+PUT {{baseUrl}}/tasks/1
+Content-Type: application/json
+Authorization: {{bruno}}
+
+{
+  "title": "Invadida",
+  "completed": true
+}
+
+### Bruno exclui a tarefa 1 da Ana: 404
+DELETE {{baseUrl}}/tasks/1
+Authorization: {{bruno}}
+
+### A lista do Bruno vem sem as tarefas da Ana
+GET {{baseUrl}}/tasks
+Authorization: {{bruno}}
+
+### Ordenar por dado do dono não é permitido: 400
+GET {{baseUrl}}/tasks?sortBy=owner.email
+Authorization: {{ana}}
+
+################################################################################
+# Categorias e informações (qualquer usuário logado)
+
+### Criar Categoria
+POST {{baseUrl}}/categories
+Content-Type: application/json
+Authorization: {{ana}}
+
+{
+  "name": "Urgente",
+  "description": "Apenas tasks urgentes"
+}
+
+### Buscar categoria (o id vai na query string, não no caminho)
+GET {{baseUrl}}/categories?id=1
+Authorization: {{ana}}
+
+### Criar tarefa com categoria (o campo se chama categoryId, com "d" minúsculo)
+POST {{baseUrl}}/tasks
+Content-Type: application/json
+Authorization: {{ana}}
+
+{
+  "title": "Estudar Spring Boot Urgente",
+  "description": "Complete LeetJourney tutorial series",
+  "completed": false,
+  "categoryId": 1
+}
+
+### Get App Info (lido com @Value)
+GET {{baseUrl}}/info
+Authorization: {{ana}}
+
+### Get Advanced Info (lido com @ConfigurationProperties)
+GET {{baseUrl}}/info/advanced
+Authorization: {{ana}}

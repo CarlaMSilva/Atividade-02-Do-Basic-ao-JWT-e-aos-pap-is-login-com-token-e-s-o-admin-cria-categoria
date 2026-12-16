@@ -1,0 +1,42 @@
+# Mesmas configurações do application.properties dos passos anteriores, agora em YAML.
+# Cada ponto da chave vira um nível de indentação: spring.datasource.url  →  spring: / datasource: / url:
+# Regras do YAML: use ESPAÇOS (nunca tab) e mantenha a indentação consistente; um espaço errado muda o significado.
+spring:
+    application:
+        # Nome da aplicação (aparece nos logs e em ferramentas de monitoramento)
+        name: taskmanager
+
+    # Database Configuration
+    datasource:
+        # "mem" = banco em MEMÓRIA chamado taskdb: os dados desaparecem quando a aplicação para
+        url: jdbc:h2:mem:taskdb
+        # Opcional: o Spring Boot descobre o driver pela URL
+        driver-class-name: org.h2.Driver
+        # Valores de desenvolvimento. Em um projeto real a senha NÃO fica escrita no repositório
+        username: sa
+        password: password
+
+    # JPA Configuration
+    jpa:
+        # Opcional: o Hibernate detecta o dialeto sozinho (é o aviso HHH90000025 no log)
+        database-platform: org.hibernate.dialect.H2Dialect
+        hibernate:
+            # none | validate | update | create | create-drop. "update" cria/ajusta as tabelas: prático em estudo, arriscado em produção
+            ddl-auto: update
+        # Escreve no log cada comando SQL executado pelo Hibernate
+        show-sql: true
+
+    #H2 Console Configuration
+    h2:
+        console:
+            enabled: true
+            # Interface web para consultar o banco: http://localhost:8080/h2-console
+            path: /h2-console
+
+# Propriedades PRÓPRIAS da aplicação (não são do Spring): o prefixo "app" é escolhido por nós.
+# São lidas de duas formas em dois controllers: @Value (InfoController) e @ConfigurationProperties (AppProperties).
+# Nomes em kebab-case (max-tasks-per-page) são a forma recomendada; o Spring os liga ao campo maxTasksPerPage.
+app:
+    name: Task Manager
+    version: 1.0.0
+    max-tasks-per-page: 10
