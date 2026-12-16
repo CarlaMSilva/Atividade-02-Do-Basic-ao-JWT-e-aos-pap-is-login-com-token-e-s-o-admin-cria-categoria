@@ -1,0 +1,158 @@
+@baseUrl = http://localhost:8080/api/v1
+
+# Agora a prova de identidade é um TOKEN. O login (L1) devolve o accessToken, e as demais requisições o reaproveitam
+# pelo NOME do pedido (veja "# @name loginAna" no L1 e o cabeçalho Authorization dos pedidos seguintes).
+# Rode o L1 (e o L7 do Bruno e o L8 do admin) ANTES dos pedidos que usam o token.
+# Depois de reiniciar a aplicação (o H2 zera), rode de novo os cadastros (U1 a U3) e os logins (L1, L7 e L8).
+
+################################################################################
+# Usuários (públicos)
+
+### U1. Cadastrar a Ana: deve dar 201
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "name": "Ana",
+  "email": "ana@teste.com",
+  "password": "senha12345",
+  "role": "USER"
+}
+
+### U2. Cadastrar o Bruno: deve dar 201
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "name": "Bruno",
+  "email": "bruno@teste.com",
+  "password": "senha12345",
+  "role": "USER"
+}
+
+### U3. Cadastrar o Admin (papel ADMIN): deve dar 201
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "name": "Admin",
+  "email": "admin@teste.com",
+  "password": "senha12345",
+  "role": "ADMIN"
+}
+
+################################################################################
+# Login e token
+
+### L1. Login da Ana: deve dar 200 com accessToken, tokenType "Bearer" e expiresIn
+# @name loginAna
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "ana@teste.com",
+  "password": "senha12345"
+}
+
+### L2. Login com senha errada: deve dar 401
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "ana@teste.com",
+  "password": "senha-errada"
+}
+
+### L3. Quem sou eu? (com o token da Ana): deve dar 200 com os dados da Ana
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{loginAna.response.body.$.accessToken}}
+
+### L4. Sem token: deve dar 401 (olhe o cabeçalho WWW-Authenticate: Bearer)
+GET {{baseUrl}}/tasks
+
+### L5. E-mail e senha certos em Basic: deve dar 401 (a API não aceita mais o Basic)
+GET {{baseUrl}}/tasks
+Authorization: Basic YW5hQHRlc3RlLmNvbTpzZW5oYTEyMzQ1
+
+### L6. Token com assinatura FALSA: deve dar 401
+GET {{baseUrl}}/tasks
+Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhbmFAdGVzdGUuY29tIiwidWlkIjoxLCJyb2xlIjoiVVNFUiJ9.assinatura-falsa
+
+### L7. Login do Bruno: deve dar 200
+# @name loginBruno
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "bruno@teste.com",
+  "password": "senha12345"
+}
+
+### L8. Login do Admin: deve dar 200
+# @name loginAdmin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@teste.com",
+  "password": "senha12345"
+}
+
+################################################################################
+# O dono continua funcionando (agora com token)
+
+### T1. A Ana cria uma tarefa: deve dar 201
+# @name tarefaAna
+POST {{baseUrl}}/tasks
+Content-Type: application/json
+Authorization: Bearer {{loginAna.response.body.$.accessToken}}
+
+{
+  "title": "Tarefa da Ana",
+  "description": "Só a Ana pode ver",
+  "completed": false
+}
+
+### T2. A Ana lista as tarefas dela: deve trazer a tarefa
+GET {{baseUrl}}/tasks
+Authorization: Bearer {{loginAna.response.body.$.accessToken}}
+
+### T3. O Bruno lista as tarefas dele: deve vir vazio
+GET {{baseUrl}}/tasks
+Authorization: Bearer {{loginBruno.response.body.$.accessToken}}
+
+### T4. O Bruno busca a tarefa da Ana: deve dar 404
+GET {{baseUrl}}/tasks/{{tarefaAna.response.body.$.id}}
+Authorization: Bearer {{loginBruno.response.body.$.accessToken}}
+
+################################################################################
+# Papéis: só o ADMIN cria categoria
+
+### R1. A Ana (USER) tenta criar uma categoria: deve dar 403
+POST {{baseUrl}}/categories
+Content-Type: application/json
+Authorization: Bearer {{loginAna.response.body.$.accessToken}}
+
+{
+  "name": "Urgente",
+  "description": "Só o admin cria"
+}
+
+### R2. O Admin cria a categoria: deve dar 201
+POST {{baseUrl}}/categories
+Content-Type: application/json
+Authorization: Bearer {{loginAdmin.response.body.$.accessToken}}
+
+{
+  "name": "Urgente",
+  "description": "Só o admin cria"
+}
+
+### R3. Sem token: deve dar 401 (e não 403)
+POST {{baseUrl}}/categories
+Content-Type: application/json
+
+{
+  "name": "Urgente",
+  "description": "Sem login"
+}

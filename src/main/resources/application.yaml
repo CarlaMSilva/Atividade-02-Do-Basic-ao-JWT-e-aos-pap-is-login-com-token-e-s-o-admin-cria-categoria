@@ -40,3 +40,12 @@ app:
     name: Task Manager
     version: 1.0.0
     max-tasks-per-page: 10
+
+    
+    # JWT (veja JwtProperties). O segredo abaixo é SÓ para estudo. Em produção não fica no repositório:
+    # defina a variável de ambiente APP_JWT_SECRET (o texto depois de ":" é o valor usado quando ela não existe).
+    # O HS256 exige 32 caracteres ou mais.
+    jwt:
+        secret: ${APP_JWT_SECRET:estudo-troque-este-segredo-por-um-bem-longo-e-aleatorio}
+        expiration-minutes: 60
+

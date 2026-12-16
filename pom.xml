@@ -103,6 +103,13 @@
 			<artifactId>spring-boot-starter-webmvc-test</artifactId>
 			<scope>test</scope>
 		</dependency>
+				<!-- JWT: o suporte do PRÓPRIO Spring Security (servidor de recursos). Traz o JwtEncoder (emitir o token) e o
+		     JwtDecoder (validar), baseados na biblioteca Nimbus. -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
+		</dependency>
+
 	</dependencies>
 
 	<build>
