@@ -3,7 +3,9 @@ package com.tadsweb3.taskmanager.security;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -15,7 +17,7 @@ import org.springframework.security.web.SecurityFilterChain;
  * Configuração do Spring Security: quem pode chamar o quê e como se prova quem é.
  *
  * Sem esta classe, o Boot protege TUDO com um usuário "user" de senha aleatória impressa no log. Aqui trocamos isso
- * por: cadastro público, todo o resto exige login (HTTP Basic), senhas com BCrypt.
+ * por: cadastro e login públicos, todo o resto exige credencial (por enquanto ainda HTTP Basic), senhas com BCrypt.
  */
 @Configuration
 public class SecurityConfig {
@@ -30,13 +32,18 @@ public class SecurityConfig {
             // CSRF protege formulários que dependem de COOKIE de sessão. Sem sessão nem cookie, ele não se aplica aqui
             .csrf(AbstractHttpConfigurer::disable)
             .authorizeHttpRequests(auth -> auth
-                // permitAll(): deixa o endpoint de cadastro (POST /auth/register) PÚBLICO, sem exigir login.
-                // Quem ainda não tem conta não tem como se autenticar, então este é o único endpoint aberto
-                .requestMatchers(HttpMethod.POST, "/api/v1/auth/register").permitAll()
+                // permitAll(): cadastro e login são PÚBLICOS. Quem ainda não tem conta (ou token) não tem como se autenticar
+                .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login").permitAll()
                 .anyRequest().authenticated())
             // HTTP Basic: cabeçalho "Authorization: Basic base64(email:senha)" em TODA requisição
             .httpBasic(Customizer.withDefaults());
         return http.build();
+    }
+
+    // Usado só no login: confere e-mail e senha chamando o AppUserDetailsService e o PasswordEncoder
+    @Bean
+    AuthenticationManager authenticationManager(AuthenticationConfiguration configuracao) throws Exception {
+        return configuracao.getAuthenticationManager();
     }
 
     // BCrypt: hash lento de propósito, com "sal" aleatório embutido. A mesma senha gera hashes diferentes

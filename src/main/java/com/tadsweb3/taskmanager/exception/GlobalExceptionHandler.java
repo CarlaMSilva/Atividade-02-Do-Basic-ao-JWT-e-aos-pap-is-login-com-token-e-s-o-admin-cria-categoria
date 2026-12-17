@@ -2,6 +2,7 @@ package com.tadsweb3.taskmanager.exception;
 
 import java.util.List;
 
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -99,6 +100,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return problema(HttpStatus.CONFLICT, ex.getMessage());
     }
 
+    
+
     // Rede de segurança para a restrição unique do banco (por exemplo, dois pedidos ao mesmo tempo passaram pela
     // verificação do service). A mensagem é genérica de propósito: a do banco traz SQL e nome de tabela.
     @ExceptionHandler(DataIntegrityViolationException.class)
@@ -106,6 +109,15 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         log.warn("Conflito de integridade em {} {}: {}", request.getMethod(), request.getRequestURI(), ex.getMessage());
         return problema(HttpStatus.CONFLICT, "The request conflicts with existing data");
     }
+
+        // Login com e-mail ou senha errados (lançada pelo AuthenticationManager DENTRO do controller, por isso chega aqui).
+    // A mensagem é a mesma nos dois casos: dizer "e-mail não existe" ajudaria quem tenta descobrir e-mails cadastrados.
+    // Atenção: o 401 de quem chega SEM token ou com token inválido não passa por aqui: sai do filtro (veja o SecurityConfig).
+    @ExceptionHandler(AuthenticationException.class)
+    public ResponseEntity<ProblemDetail> handleAuthentication(AuthenticationException ex) {
+        return problema(HttpStatus.UNAUTHORIZED, "Invalid email or password");
+    }
+
 
     // ---- Rede de segurança ----
 
