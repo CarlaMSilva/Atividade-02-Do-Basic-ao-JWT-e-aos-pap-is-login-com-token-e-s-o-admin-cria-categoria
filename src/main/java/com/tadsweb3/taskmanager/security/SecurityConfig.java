@@ -34,7 +34,12 @@ public class SecurityConfig {
             .csrf(AbstractHttpConfigurer::disable)
             .authorizeHttpRequests(auth -> auth
                 // permitAll(): cadastro e login são PÚBLICOS. Quem ainda não tem conta (ou token) não tem como se autenticar
-                .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login").permitAll()
+                
+                                        // Papéis: só quem tem ROLE_ADMIN cria categoria. O papel vem da claim "role" do token (o conversor a
+                // transforma na autoridade ROLE_ADMIN). USER logado recebe 403; sem token, 401
+                .requestMatchers(HttpMethod.POST, "/api/v1/categories").hasRole("ADMIN")
+
                 .anyRequest().authenticated())
             // Servidor de recursos JWT: o filtro lê "Authorization: Bearer <token>", o JwtDecoder confere a assinatura
             // e a validade, e o conversor monta o usuário (UserPrincipal) a partir das claims do token
