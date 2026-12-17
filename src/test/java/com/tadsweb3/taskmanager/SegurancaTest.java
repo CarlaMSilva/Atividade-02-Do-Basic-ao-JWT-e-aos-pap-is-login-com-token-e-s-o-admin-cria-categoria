@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -22,15 +21,18 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import com.jayway.jsonpath.JsonPath;
 
 /**
- * Testes de aceite da atividade de segurança (Basic, senha com hash e dono da tarefa).
+ * Testes de aceite da atividade de segurança (login, senha com hash e dono da tarefa), versão JWT.
  *
- * Diferente da ValidacaoTest, aqui NÃO usamos @WithUserDetails: cada requisição leva o cabeçalho Authorization de
- * verdade (httpBasic), passando pelo mesmo caminho de uma chamada real: filtro, BCrypt, banco.
+ * É a SegurancaTest da aula de Basic com UMA mudança: onde ela mandava e-mail e senha em toda requisição
+ * (httpBasic), esta faz o login (POST /auth/login), pega o token e o manda em "Authorization: Bearer ...".
+ * Os testes de dono continuam os mesmos: a autorização não mudou.
  *
  * Os testes só usam a API (HTTP) e, para olhar o banco, o JdbcTemplate: não dependem dos NOMES das suas classes, só dos
  * contratos da atividade (tabela "users" com as colunas "email" e "password"; caminhos /auth/register e /auth/me).
@@ -42,6 +44,7 @@ class SegurancaTest {
 
     private static final String TASKS = "/api/v1/tasks";
     private static final String REGISTER = "/api/v1/auth/register";
+    private static final String LOGIN = "/api/v1/auth/login";
 
     private static final String ANA = "ana@teste.com";
     private static final String BRUNO = "bruno@teste.com";
@@ -71,6 +74,22 @@ class SegurancaTest {
         return "{\"name\":\"" + nome + "\",\"email\":\"" + email + "\",\"password\":\"" + senha + "\",\"role\":\"" + papel + "\"}";
     }
 
+    /** Faz o login (público) e devolve a resposta, para olhar o status ou o corpo. */
+    private ResultActions login(String email, String senha) throws Exception {
+        return mvc.perform(post(LOGIN).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"" + email + "\",\"password\":\"" + senha + "\"}"));
+    }
+
+    /** Faz o login desse usuário e devolve o que põe "Authorization: Bearer <token>" na requisição. */
+    private RequestPostProcessor token(String email) throws Exception {
+        String corpo = login(email, SENHA).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String token = JsonPath.read(corpo, "$.accessToken");
+        return requisicao -> {
+            requisicao.addHeader("Authorization", "Bearer " + token);
+            return requisicao;
+        };
+    }
+
     /** Cadastra pela API (público) e confere que deu 201. */
     private void cadastrar(String nome, String email) throws Exception {
         mvc.perform(post(REGISTER).contentType(MediaType.APPLICATION_JSON).content(cadastroJson(nome, email, SENHA, "USER")))
@@ -80,7 +99,7 @@ class SegurancaTest {
     /** Cria uma tarefa como esse usuário e devolve o id. */
     private Long criarTarefa(String email, String titulo) throws Exception {
         MockHttpServletResponse resposta = enviar(post(TASKS)
-                .with(httpBasic(email, SENHA))
+                .with(token(email))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"title\":\"" + titulo + "\",\"completed\":false}"));
         assertEquals(201, resposta.getStatus(), "preparação: a tarefa deveria ser criada");
@@ -103,8 +122,8 @@ class SegurancaTest {
     void s2_credenciaisInvalidas() throws Exception {
         cadastrar("Ana", ANA);
 
-        mvc.perform(get(TASKS).with(httpBasic(ANA, "senha-errada"))).andExpect(status().isUnauthorized());
-        mvc.perform(get(TASKS).with(httpBasic("ninguem@teste.com", SENHA))).andExpect(status().isUnauthorized());
+        login(ANA, "senha-errada").andExpect(status().isUnauthorized());
+        login("ninguem@teste.com", SENHA).andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -155,11 +174,11 @@ class SegurancaTest {
     }
 
     @Test
-    @DisplayName("S7: depois de cadastrar, o login com Basic funciona e /auth/me diz quem é")
+    @DisplayName("S7: depois de cadastrar, o login com token funciona e /auth/me diz quem é")
     void s7_loginEQuemSouEu() throws Exception {
         cadastrar("Ana", ANA);
 
-        mvc.perform(get("/api/v1/auth/me").with(httpBasic(ANA, SENHA)))
+        mvc.perform(get("/api/v1/auth/me").with(token(ANA)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.email").value(ANA))
                 .andExpect(jsonPath("$.name").value("Ana"));
@@ -175,7 +194,7 @@ class SegurancaTest {
         cadastrar("Ana", ANA);
         Long id = criarTarefa(ANA, "Tarefa da Ana");
 
-        mvc.perform(get(TASKS + "/" + id).with(httpBasic(ANA, SENHA)))
+        mvc.perform(get(TASKS + "/" + id).with(token(ANA)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.title").value("Tarefa da Ana"))
                 .andExpect(jsonPath("$.owner").doesNotExist());
@@ -188,17 +207,17 @@ class SegurancaTest {
         cadastrar("Bruno", BRUNO);
         Long idDaAna = criarTarefa(ANA, "Tarefa da Ana");
 
-        mvc.perform(get(TASKS + "/" + idDaAna).with(httpBasic(BRUNO, SENHA)))
+        mvc.perform(get(TASKS + "/" + idDaAna).with(token(BRUNO)))
                 .andExpect(status().isNotFound());
-        mvc.perform(put(TASKS + "/" + idDaAna).with(httpBasic(BRUNO, SENHA))
+        mvc.perform(put(TASKS + "/" + idDaAna).with(token(BRUNO))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"title\":\"Invadida pelo Bruno\",\"completed\":true}"))
                 .andExpect(status().isNotFound());
-        mvc.perform(delete(TASKS + "/" + idDaAna).with(httpBasic(BRUNO, SENHA)))
+        mvc.perform(delete(TASKS + "/" + idDaAna).with(token(BRUNO)))
                 .andExpect(status().isNotFound());
 
         // A tarefa da Ana continua igual
-        mvc.perform(get(TASKS + "/" + idDaAna).with(httpBasic(ANA, SENHA)))
+        mvc.perform(get(TASKS + "/" + idDaAna).with(token(ANA)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.title").value("Tarefa da Ana"))
                 .andExpect(jsonPath("$.completed").value(false));
@@ -213,19 +232,19 @@ class SegurancaTest {
         criarTarefa(ANA, "Estudar JPA da Ana");
         criarTarefa(BRUNO, "Estudar Spring do Bruno");
 
-        mvc.perform(get(TASKS).with(httpBasic(ANA, SENHA)))
+        mvc.perform(get(TASKS).with(token(ANA)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalItems").value(2));
-        mvc.perform(get(TASKS).with(httpBasic(BRUNO, SENHA)))
+        mvc.perform(get(TASKS).with(token(BRUNO)))
                 .andExpect(jsonPath("$.totalItems").value(1))
                 .andExpect(jsonPath("$.tasks[0].title").value("Estudar Spring do Bruno"));
 
         // Os três filtros da pesquisa também respeitam o dono
-        mvc.perform(get(TASKS + "/search").param("title", "spring").with(httpBasic(ANA, SENHA)))
+        mvc.perform(get(TASKS + "/search").param("title", "spring").with(token(ANA)))
                 .andExpect(jsonPath("$.totalItems").value(1));
-        mvc.perform(get(TASKS + "/search").param("completed", "false").with(httpBasic(BRUNO, SENHA)))
+        mvc.perform(get(TASKS + "/search").param("completed", "false").with(token(BRUNO)))
                 .andExpect(jsonPath("$.totalItems").value(1));
-        mvc.perform(get(TASKS + "/search").param("title", "spring").param("completed", "false").with(httpBasic(BRUNO, SENHA)))
+        mvc.perform(get(TASKS + "/search").param("title", "spring").param("completed", "false").with(token(BRUNO)))
                 .andExpect(jsonPath("$.totalItems").value(1));
     }
 
@@ -234,18 +253,18 @@ class SegurancaTest {
     void s11_donoNaoVemDoCorpo() throws Exception {
         cadastrar("Ana", ANA);
         cadastrar("Bruno", BRUNO);
-        String eu = enviar(get("/api/v1/auth/me").with(httpBasic(BRUNO, SENHA))).getContentAsString();
+        String eu = enviar(get("/api/v1/auth/me").with(token(BRUNO))).getContentAsString();
         Long idDoBruno = ((Number) JsonPath.read(eu, "$.id")).longValue();
 
         // A Ana tenta criar uma tarefa "em nome do Bruno"
-        MockHttpServletResponse resposta = enviar(post(TASKS).with(httpBasic(ANA, SENHA))
+        MockHttpServletResponse resposta = enviar(post(TASKS).with(token(ANA))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"title\":\"Presente\",\"completed\":false,\"ownerId\":" + idDoBruno + ",\"owner\":{\"id\":" + idDoBruno + "}}"));
         assertEquals(201, resposta.getStatus());
 
-        mvc.perform(get(TASKS).with(httpBasic(BRUNO, SENHA)))
+        mvc.perform(get(TASKS).with(token(BRUNO)))
                 .andExpect(jsonPath("$.totalItems").value(0));
-        mvc.perform(get(TASKS).with(httpBasic(ANA, SENHA)))
+        mvc.perform(get(TASKS).with(token(ANA)))
                 .andExpect(jsonPath("$.totalItems").value(1));
     }
 
@@ -254,9 +273,9 @@ class SegurancaTest {
     void s12_naoOrdenaPorDono() throws Exception {
         cadastrar("Ana", ANA);
 
-        mvc.perform(get(TASKS).param("sortBy", "owner.email").with(httpBasic(ANA, SENHA)))
+        mvc.perform(get(TASKS).param("sortBy", "owner.email").with(token(ANA)))
                 .andExpect(status().isBadRequest());
-        mvc.perform(get(TASKS).param("sortBy", "owner").with(httpBasic(ANA, SENHA)))
+        mvc.perform(get(TASKS).param("sortBy", "owner").with(token(ANA)))
                 .andExpect(status().isBadRequest());
     }
 
@@ -268,8 +287,8 @@ class SegurancaTest {
 
         String cadastro = enviar(post(REGISTER).contentType(MediaType.APPLICATION_JSON)
                 .content(cadastroJson("Bia", "bia@teste.com", SENHA, "USER"))).getContentAsString();
-        String me = enviar(get("/api/v1/auth/me").with(httpBasic(ANA, SENHA))).getContentAsString();
-        String lista = enviar(get(TASKS).with(httpBasic(ANA, SENHA))).getContentAsString();
+        String me = enviar(get("/api/v1/auth/me").with(token(ANA))).getContentAsString();
+        String lista = enviar(get(TASKS).with(token(ANA))).getContentAsString();
 
         for (String corpo : new String[] {cadastro, me, lista}) {
             assertFalse(corpo.contains("$2"), "um hash BCrypt apareceu na resposta: " + corpo);

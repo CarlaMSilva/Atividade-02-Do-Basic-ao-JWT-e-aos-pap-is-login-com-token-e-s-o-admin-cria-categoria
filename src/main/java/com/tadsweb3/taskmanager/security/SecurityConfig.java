@@ -4,20 +4,21 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.config.Customizer;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.web.SecurityFilterChain;
 
 /**
  * Configuração do Spring Security: quem pode chamar o quê e como se prova quem é.
  *
  * Sem esta classe, o Boot protege TUDO com um usuário "user" de senha aleatória impressa no log. Aqui trocamos isso
- * por: cadastro e login públicos, todo o resto exige credencial (por enquanto ainda HTTP Basic), senhas com BCrypt.
+ * por: cadastro e login públicos, todo o resto exige um TOKEN JWT no cabeçalho Authorization, senhas com BCrypt.
  */
 @Configuration
 public class SecurityConfig {
@@ -35,9 +36,18 @@ public class SecurityConfig {
                 // permitAll(): cadastro e login são PÚBLICOS. Quem ainda não tem conta (ou token) não tem como se autenticar
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login").permitAll()
                 .anyRequest().authenticated())
-            // HTTP Basic: cabeçalho "Authorization: Basic base64(email:senha)" em TODA requisição
-            .httpBasic(Customizer.withDefaults());
+            // Servidor de recursos JWT: o filtro lê "Authorization: Bearer <token>", o JwtDecoder confere a assinatura
+            // e a validade, e o conversor monta o usuário (UserPrincipal) a partir das claims do token
+            .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> jwt.jwtAuthenticationConverter(this::converter)));
         return http.build();
+    }
+
+    // Do token validado para o usuário autenticado. É o ÚNICO ponto que muda para os controllers continuarem
+    // recebendo um UserPrincipal em @AuthenticationPrincipal: o filtro por dono e os testes não mudam.
+    private UsernamePasswordAuthenticationToken converter(Jwt jwt) {
+        Number uid = jwt.getClaim("uid");
+        UserPrincipal usuario = new UserPrincipal(uid.longValue(), jwt.getSubject(), jwt.getClaimAsString("role"));
+        return UsernamePasswordAuthenticationToken.authenticated(usuario, jwt.getTokenValue(), usuario.getAuthorities());
     }
 
     // Usado só no login: confere e-mail e senha chamando o AppUserDetailsService e o PasswordEncoder
